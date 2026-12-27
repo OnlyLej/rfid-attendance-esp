@@ -1,6 +1,6 @@
 /*
  * ============================================================
- * ESP32 RFID Attendance System - V6.13
+ * ESP32 RFID Attendance System - V6.14
  * ============================================================
  * Changes from V6.12:
  *   - Whitelist: downloads to SD first, then parses; a pending queue
@@ -239,15 +239,15 @@ const int   NTP_UPDATE_INTERVAL = 60000;
 #define FILE_API_CFG     "/api.cfg"
 
 #define RECORD_SIZE      144
-#define MAX_QUEUE_RECS   200
+#define MAX_QUEUE_RECS   5000
+#define UPLOAD_BATCH     25     // records per request, keeps RAM use small
+#define FILE_AP_CFG      "/ap.cfg"
 #define QUEUE_REC_SIZE   146
 
 #define SD_CS_PIN        27
 
-#define STALE_QUEUE_AGE_SEC  72000UL
 
 #define CAPTIVE_PORTAL_SSID     "RFID Attendance Setup"
-#define CAPTIVE_PORTAL_PASSWORD "setup12345"
 
 const unsigned long PORTAL_TIMEOUT        = 300000UL;
 const unsigned long SCAN_COOLDOWN         = 3000;
@@ -311,6 +311,8 @@ bool isCaptivePortal = false, wasOffline = false;
 bool lastWhitelistFetchFailed = false;
 
 int studentCount = 0, queueCount = 0;
+String apPassword;               // random per device, stored on SD
+bool lastUploadFailed = false;
 
 uint32_t lastGoodLocal = 0, softClockEpoch = 0;
 
@@ -711,6 +713,18 @@ void syncRTCFromNTP() {
 // ============================================================
 // SD CARD INIT
 // ============================================================
+void loadApPassword() {
+  File f = SD.open(FILE_AP_CFG, FILE_READ);
+  if (f) { apPassword = f.readStringUntil('\n'); apPassword.trim(); f.close(); }
+  if (apPassword.length() >= 8) return;
+  const char* chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  apPassword = "";
+  for (int i = 0; i < 10; i++) apPassword += chars[esp_random() % 31];
+  SD.remove(FILE_AP_CFG);
+  File w = SD.open(FILE_AP_CFG, FILE_WRITE);
+  if (w) { w.println(apPassword); w.close(); }
+}
+
 void initFS() {
   sdReady = true;
   uint8_t  cardType   = SD.cardType();
@@ -723,7 +737,7 @@ void initFS() {
                 typeStr.c_str(), cardSizeMB, ESP.getFreeHeap());
   if(SD.exists(FILE_WL_TMP))   SD.remove(FILE_WL_TMP);
   if(SD.exists(FILE_SORT_TMP)) SD.remove(FILE_SORT_TMP);
-  if(SD.exists(FILE_QUEUE_TMP)&&!SD.exists(FILE_QUEUE)) SD.remove(FILE_QUEUE_TMP);
+  if(SD.exists(FILE_QUEUE_TMP)&&!SD.exists(FILE_QUEUE)) SD.rename(FILE_QUEUE_TMP, FILE_QUEUE);  // power lost mid-trim
   if(SD.exists(FILE_QUEUE_TMP)&& SD.exists(FILE_QUEUE)) SD.remove(FILE_QUEUE_TMP);
 }
 
@@ -1244,46 +1258,9 @@ void initQueue() {
   Serial.println("Queue on boot: "+String(queueCount));
 }
 
-void purgeStaleQueue() {
-  if(queueCount==0) return;
-  uint32_t now_ts=getCurrentTimestamp();
-  if(!timeAvailable() || now_ts < 1577836800UL) {
-    Serial.println("purgeStaleQueue: skipped — time source unreliable");
-    return;
-  }
-  File qf=SD.open(FILE_QUEUE,FILE_READ);
-  File qt=SD.open(FILE_QUEUE_TMP,FILE_WRITE);
-  if(!qf||!qt){ if(qf)qf.close(); if(qt)qt.close(); return; }
-  int kept=0, dropped=0; QueueRec qr;
-  while(qf.read((uint8_t*)&qr,QUEUE_REC_SIZE)==QUEUE_REC_SIZE){
-    uint32_t age=(qr.timestamp>0&&now_ts>=qr.timestamp)?(now_ts-qr.timestamp):0;
-    if(age>STALE_QUEUE_AGE_SEC) dropped++;
-    else{qt.write((uint8_t*)&qr,QUEUE_REC_SIZE);kept++;}
-    yield();
-  }
-  qf.close(); qt.close();
-  SD.remove(FILE_QUEUE);
-  SD.rename(FILE_QUEUE_TMP,FILE_QUEUE);
-  queueCount=kept; uploadPending=(kept>0);
-  Serial.println("purgeStaleQueue: kept="+String(kept)+" dropped="+String(dropped));
-}
-
 bool addToQueue(uint32_t ts, const String& cardUID, const String& studentId,
                 const String& name, const String& cls, uint8_t status) {
-  if(queueCount>=MAX_QUEUE_RECS){
-    File fr=SD.open(FILE_QUEUE,FILE_READ);
-    File fw=SD.open(FILE_QUEUE_TMP,FILE_WRITE);
-    if(fr&&fw){
-      QueueRec tmp;
-      fr.read((uint8_t*)&tmp,QUEUE_REC_SIZE);
-      while(fr.read((uint8_t*)&tmp,QUEUE_REC_SIZE)==QUEUE_REC_SIZE)
-        fw.write((uint8_t*)&tmp,QUEUE_REC_SIZE);
-    }
-    if(fr) fr.close(); if(fw) fw.close();
-    SD.remove(FILE_QUEUE);
-    SD.rename(FILE_QUEUE_TMP,FILE_QUEUE);
-    queueCount--;
-  }
+  if(queueCount>=MAX_QUEUE_RECS) return false;
   QueueRec rec; memset(&rec,0,sizeof(rec));
   rec.timestamp=ts;
   safeStrCpy(rec.cardUID,  cardUID.c_str(),  10);
@@ -1310,10 +1287,14 @@ void trimQueueFront(int n) {
   File fr = SD.open(FILE_QUEUE, FILE_READ);
   File fw = SD.open(FILE_QUEUE_TMP, FILE_WRITE);
   if (!fr || !fw) { if(fr) fr.close(); if(fw) fw.close(); return; }
-  QueueRec tmp; int skipped = 0, kept = 0;
-  while (fr.read((uint8_t*)&tmp, QUEUE_REC_SIZE) == QUEUE_REC_SIZE) {
-    if (skipped < n) { skipped++; continue; }
-    fw.write((uint8_t*)&tmp, QUEUE_REC_SIZE); kept++;
+  static uint8_t buf[QUEUE_REC_SIZE * 14];
+  fr.seek((uint32_t)n * QUEUE_REC_SIZE);
+  int kept = 0; size_t got;
+  while ((got = fr.read(buf, sizeof(buf))) >= QUEUE_REC_SIZE) {
+    size_t whole = got - (got % QUEUE_REC_SIZE);
+    if (fw.write(buf, whole) != whole) { fr.close(); fw.close(); return; }  // keep the old queue
+    kept += whole / QUEUE_REC_SIZE;
+    yield();
   }
   fr.close(); fw.close();
   SD.remove(FILE_QUEUE);
@@ -1472,11 +1453,11 @@ bool uploadQueueToServer() {
   File f=SD.open(FILE_QUEUE,FILE_READ);
   if(!f){ isUploading = false; return false; }
   String body;
-  body.reserve(64+queueCount*130);
+  body.reserve(64+UPLOAD_BATCH*230);
   body="{\"action\":\"batchMarkAttendance\",\"apiKey\":\"";
   body+=String(deviceApiKey); body+="\",\"deviceId\":\""; body+=String(deviceId); body+="\",\"logs\":[";
   QueueRec rec; bool first=true; int count=0;
-  while(f.read((uint8_t*)&rec,QUEUE_REC_SIZE)==QUEUE_REC_SIZE){
+  while(count<UPLOAD_BATCH && f.read((uint8_t*)&rec,QUEUE_REC_SIZE)==QUEUE_REC_SIZE){
     if(!first) body+=","; first=false;
     body+="{\"timestamp\":"; body+=rec.timestamp;
     body+=",\"cardUID\":\"";   body+=safeField(rec.cardUID,  sizeof(rec.cardUID));   body+="\"";
@@ -1508,7 +1489,9 @@ bool uploadQueueToServer() {
     sndUploadFail(); ledUploadFail();
   } else {
     StaticJsonDocument<512> rDoc;
-    if(deserializeJson(rDoc, response) != DeserializationError::Ok){
+    StaticJsonDocument<96> filter;
+    filter["success"]=true; filter["successCount"]=true; filter["message"]=true;
+    if(deserializeJson(rDoc, response, DeserializationOption::Filter(filter)) != DeserializationError::Ok){
       sndUploadFail(); ledUploadFail();
     } else if(!rDoc["success"].as<bool>()){
       Serial.println("Upload REJECTED: " + rDoc["message"].as<String>());
@@ -1526,6 +1509,7 @@ bool uploadQueueToServer() {
     displayMessage("Upload Failed","Code "+String(code),false);
     scanResultUntil = millis()+3000;
   }
+  lastUploadFailed = !result;
   isUploading = false;
   return result;
 }
@@ -1584,6 +1568,11 @@ bool processAttendanceFast(const String& cardUID) {
       newStatus=1; DLOG("New day — forcing IN");
     }
   }
+  if(queueCount>=MAX_QUEUE_RECS){
+    displayMessage("Queue Full","Connect WiFi",false);
+    sndError(); ledRed(300); lastCardUID="";
+    return false;
+  }
   saveTimeFloor();
   uint32_t ts    = getCurrentTimestamp();
   String timeStr = getCurrentTimeStr();
@@ -1591,7 +1580,12 @@ bool processAttendanceFast(const String& cardUID) {
   String cls     = String(rec.cls);
   String sid     = String(rec.studentId);
   bool queued  = addToQueue(ts,cardUID,sid,name,cls,newStatus);
-  if(!queued)  Serial.println("!!!! QUEUE WRITE FAILED !!!!");
+  if(!queued){
+    Serial.println("!!!! QUEUE WRITE FAILED !!!!");
+    displayMessage("Not Saved","Tap again",false);
+    sndError(); ledRed(300); lastCardUID="";
+    return false;
+  }
   bool updated = updateStudentStatus(idx,newStatus,ts);
   if(!updated) Serial.println("!!!! STATUS WRITE FAILED !!!!");
   displayAttendanceSuccess(name,cls,newStatus?"IN":"OUT",timeStr);
@@ -1666,7 +1660,7 @@ void displaySplash() {
   display.setCursor(oledCenterX("RFID Attendance"),4); display.println("RFID Attendance");
   display.setCursor(oledCenterX("System"),16);          display.println("System");
   display.drawLine(0,26,SCREEN_WIDTH,26,SSD1306_WHITE);
-  display.setCursor(oledCenterX("V6.13"),32);             display.println("V6.13");
+  display.setCursor(oledCenterX("V6.14"),32);             display.println("V6.14");
   display.setCursor(oledCenterX("Initializing..."),46); display.println("Initializing...");
   display.display();
   lcdPrint("RFID Attendance","Initializing...");
@@ -1907,7 +1901,7 @@ void handlePortalConnect() {
     password = np;
     saveWiFiConfig(ns.c_str(), np.c_str());
     WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP(CAPTIVE_PORTAL_SSID, CAPTIVE_PORTAL_PASSWORD);
+    WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
     WiFi.begin(ns.c_str(), np.c_str());
     int tries=0;
     while(WiFi.status()!=WL_CONNECTED && tries<30){ delay(500); tries++; }
@@ -1923,7 +1917,7 @@ void handlePortalConnect() {
       doc["success"]=false;
       doc["message"]="Saved but couldn't connect. Check password & restart.";
       WiFi.mode(WIFI_AP);
-      WiFi.softAP(CAPTIVE_PORTAL_SSID, CAPTIVE_PORTAL_PASSWORD);
+      WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
       sndError(); ledUploadFail();
     }
   }
@@ -1936,7 +1930,7 @@ void startCaptivePortal() {
   WiFi.disconnect(false,true); delay(200);
   WiFi.mode(WIFI_OFF); delay(300);
   WiFi.mode(WIFI_AP);  delay(100);
-  WiFi.softAP(CAPTIVE_PORTAL_SSID,CAPTIVE_PORTAL_PASSWORD);
+  WiFi.softAP(CAPTIVE_PORTAL_SSID,apPassword.c_str());
   delay(200);
   isCaptivePortal=true; portalStartTime=millis();
   server.on("/",        handlePortalRoot);
@@ -1946,7 +1940,7 @@ void startCaptivePortal() {
   server.begin();
   displayMessage("SETUP MODE",
     "WiFi:\n"+String(CAPTIVE_PORTAL_SSID)+
-    "\nPw: "+String(CAPTIVE_PORTAL_PASSWORD)+
+    "\nPw: "+apPassword+
     "\nVisit:\n192.168.4.1",false);
   sndAPMode(); ledAPMode();
   Serial.println("Captive portal ready on 192.168.4.1");
@@ -2083,7 +2077,7 @@ void handleButtonEvent(BtnEvent ev) {
 void setup() {
   Serial.begin(115200);
   Serial.println("\n==============================================");
-  Serial.println("  RFID Attendance System V6.13");
+  Serial.println("  RFID Attendance System V6.14");
   Serial.println("==============================================\n");
 
   pinMode(SS_PIN,        OUTPUT); digitalWrite(SS_PIN,        HIGH);
@@ -2139,6 +2133,7 @@ void setup() {
   Serial.println("SD card initialised on HSPI");
 
   initFS();
+  loadApPassword();
 
   // FIX #4: read studentCount AFTER SD is confirmed ready
   loadApiConfig();
@@ -2148,7 +2143,6 @@ void setup() {
   rtcAvailable = initRTC();
   loadWiFiConfig();
   initQueue();
-  purgeStaleQueue();
 
   // ---- Wi-Fi ----
   if(ssid.length()>0){
@@ -2166,7 +2160,6 @@ void setup() {
       sndWiFiConnected(); ledWiFiConnected();
       // FIX #2: syncRTCFromNTP calls checkAndSetInternet() internally
       syncRTCFromNTP();
-      purgeStaleQueue();
       // FIX #10: attempt upload whenever WiFi is up, not only when the cached
       // hasInternet flag is true — uploadQueueToServer() now handles a genuine
       // no-connectivity case gracefully on its own.
@@ -2266,7 +2259,7 @@ void loop() {
       lastAnim=now;
       displayMessage("SETUP MODE",
         "WiFi:\n"+String(CAPTIVE_PORTAL_SSID)+
-        "\nPw: "+String(CAPTIVE_PORTAL_PASSWORD)+
+        "\nPw: "+apPassword+
         "\nVisit: 192.168.4.1",false);
     }
     // FIX #8: don't fall through to idle display in portal mode
@@ -2352,12 +2345,11 @@ void loop() {
   bool canUpload  = wifiUp && hasInternet && !uploadPaused;
 
   unsigned long upNow = millis();   // fresh — same reason as wlNow above
-  bool postScanIdle = (lastScanTime>0)
-                    && (upNow - lastScanTime    >= UPLOAD_IDLE_MS)
-                    && (upNow > scanResultUntil)
-                    && (upNow - lastBatchUpload >= UPLOAD_IDLE_MS);
+  bool idle    = (lastScanTime==0) || (upNow - lastScanTime >= UPLOAD_IDLE_MS);
+  bool due     = idle || queueCount >= UPLOAD_BATCH || (upNow - lastBatchUpload >= SAFETY_DUMP_MS);
+  bool retryOk = !lastUploadFailed || (upNow - lastBatchUpload >= UPLOAD_RETRY_MS);
 
-  if(queueCount>0 && canUpload && postScanIdle && !isUploading){
+  if(queueCount>0 && canUpload && due && retryOk && upNow > scanResultUntil && !isUploading){
       displayUploading(queueCount);
       uploadQueueToServer();
   }
