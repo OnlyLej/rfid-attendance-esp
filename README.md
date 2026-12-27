@@ -6,7 +6,7 @@
 
 ### Tap. Log. Even offline.
 
-![Version](https://img.shields.io/badge/version-6.13-0ea5e9?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-6.14-0ea5e9?style=for-the-badge)
 ![ESP32](https://img.shields.io/badge/ESP32-e7352c?style=for-the-badge&logo=espressif&logoColor=white)
 ![Arduino](https://img.shields.io/badge/Arduino-C%2B%2B-00979D?style=for-the-badge&logo=arduino&logoColor=white)
 ![Offline](https://img.shields.io/badge/offline-ready-22c55e?style=for-the-badge)
@@ -48,11 +48,11 @@
 1. Install the ESP32 board package in Arduino IDE.
 2. Install **LiquidCrystal_I2C, Adafruit SSD1306, Adafruit GFX, MFRC522, RTClib, ArduinoJson, NTPClient**.
 3. Insert a FAT32 SD card.
-4. Open `rfid_attendance_v6_13.ino` and upload. Serial monitor: **115200**.
+4. Open `rfid_attendance_v6_14.ino` and upload. Serial monitor: **115200**.
 
 ## 📶 First-Time Setup
 
-1. Join **RFID Attendance Setup** (password `setup12345`).
+1. Join **RFID Attendance Setup** (the password is shown on the device screen).
 2. Open `192.168.4.1`.
 3. Enter Wi-Fi, API URL and API key, then save.
 
@@ -71,7 +71,7 @@
 
 > [!IMPORTANT]
 > - The queue holds **200 records**. When full, the **oldest is deleted**.
-> - Unsent records older than **20 hours** are **deleted** at boot.
+> - Unsent records are kept until uploaded (up to 5,000); scans are refused when full.
 
 ## 🧩 The Ecosystem
 
