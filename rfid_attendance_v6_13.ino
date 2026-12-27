@@ -288,6 +288,39 @@ const unsigned long BTN_PRESS_GAP_MS = 1500;   // pause that ends a press sequen
 #define SCREEN_WIDTH   128
 #define SCREEN_HEIGHT   64
 
+// ===== GLOBAL OBJECTS AND VARIABLES =====
+MFRC522 mfrc522(SS_PIN, RST_PIN);
+SPIClass hspi(HSPI);
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
+RTC_DS3231 rtc;
+WiFiUDP ntpUDP;
+NTPClient timeClient(ntpUDP, "pool.ntp.org", NTP_UTC_OFFSET_SEC, NTP_UPDATE_INTERVAL);
+WebServer server(80);
+
+const uint32_t      RTC_ROLLBACK_TOLERANCE_SEC = 300;
+const unsigned long SOFTCLOCK_RESYNC_MS = 30UL * 60UL * 1000UL;
+
+String ssid, password, lastCardUID;
+
+bool sdReady = false, hasInternet = false, testMode = false;
+bool rtcAvailable = false, rtcTrusted = false, rtcSynced = false;
+bool useSoftClock = false;
+bool uploadPending = false, uploadPaused = false, isUploading = false;
+bool isCaptivePortal = false, wasOffline = false;
+bool lastWhitelistFetchFailed = false;
+
+int studentCount = 0, queueCount = 0;
+
+uint32_t lastGoodLocal = 0, softClockEpoch = 0;
+
+unsigned long lastInternetCheck = 0, lastFloorSave = 0;
+unsigned long softClockMillis = 0, lastSoftClockResync = 0;
+unsigned long uploadingStartMs = 0, lastUploadAttempt = 0, lastBatchUpload = 0;
+unsigned long lastScanTime = 0, scanResultUntil = 0;
+unsigned long portalStartTime = 0, disconnectSince = 0, wifiLostAt = 0;
+unsigned long lastWhitelistRefresh = 0, lastWhitelistAttempt = 0;
+
 // ============================================================
 // STRUCTS
 // ============================================================
