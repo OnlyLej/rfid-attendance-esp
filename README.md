@@ -6,7 +6,7 @@
 
 ### Tap. Log. Even offline.
 
-![Version](https://img.shields.io/badge/version-6.14-0ea5e9?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-6.15-0ea5e9?style=for-the-badge)
 ![ESP32](https://img.shields.io/badge/ESP32-e7352c?style=for-the-badge&logo=espressif&logoColor=white)
 ![Arduino](https://img.shields.io/badge/Arduino-C%2B%2B-00979D?style=for-the-badge&logo=arduino&logoColor=white)
 ![Offline](https://img.shields.io/badge/offline-ready-22c55e?style=for-the-badge)
@@ -48,7 +48,7 @@
 1. Install the ESP32 board package in Arduino IDE.
 2. Install **LiquidCrystal_I2C, Adafruit SSD1306, Adafruit GFX, MFRC522, RTClib, ArduinoJson, NTPClient**.
 3. Insert a FAT32 SD card.
-4. Open `rfid_attendance_v6_14.ino` and upload. Serial monitor: **115200**.
+4. Open `rfid_attendance_v6_15.ino` and upload. Serial monitor: **115200**.
 
 ## 📶 First-Time Setup
 
