@@ -15,10 +15,10 @@
 </div>
 
 > [!CAUTION]
-> Never commit your real Apps Script URL or device API key. Keep the placeholders, or enter the values in the setup page.
+> Never commit your real API URL or device API key. Keep the placeholders, or enter the values in the setup page.
 
-> [!WARNING]
-> HTTPS certificates are **not verified** (`setInsecure()`), and the setup hotspot has a **default password**. Change it and use a trusted network.
+> [!NOTE]
+> API requests verify the server's HTTPS certificate. The setup hotspot uses a random password for each device.
 
 ## ✨ Features
 
@@ -54,7 +54,9 @@
 
 1. Join **RFID Attendance Setup** (the password is shown on the device screen).
 2. Open `192.168.4.1`.
-3. Enter Wi-Fi, API URL and API key, then save.
+3. Enter Wi-Fi, API URL and API key, then save. A blank URL or key keeps the saved one.
+
+Works with the Cloudflare Worker API or an Apps Script `/exec` URL.
 
 ## 🔘 Button
 
@@ -70,13 +72,14 @@
 ## ⚠️ Limits
 
 > [!IMPORTANT]
-> - The queue holds **200 records**. When full, the **oldest is deleted**.
-> - Unsent records are kept until uploaded (up to 5,000); scans are refused when full.
+> - The offline queue holds **5,000 records**. When full, **new scans are refused**.
+> - Records upload in batches of 25.
 
 ## 🧩 The Ecosystem
 
 [![Portal](https://img.shields.io/badge/repo-Web_Portal-000000?style=for-the-badge&logo=nextdotjs)](https://github.com/OnlyLej/rfid-attendance-portal)
+[![API](https://img.shields.io/badge/repo-API-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/ridap-api)
 [![PCB](https://img.shields.io/badge/repo-PCB-16a34a?style=for-the-badge&logo=kicad&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-pcb)
 [![ESP32](https://img.shields.io/badge/you_are_here-ESP32-e7352c?style=for-the-badge&logo=espressif&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-esp)
-[![Bot](https://img.shields.io/badge/repo-Messenger_Bot-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-cf-workers)
-[![Script](https://img.shields.io/badge/repo-Apps_Script-4285F4?style=for-the-badge&logo=googleappsscript&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-gs)
+[![Bot](https://img.shields.io/badge/archived-Messenger_Bot-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-cf-workers)
+[![Script](https://img.shields.io/badge/archived-Apps_Script-4285F4?style=for-the-badge&logo=googleappsscript&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-gs)
