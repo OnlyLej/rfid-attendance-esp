@@ -1,6 +1,6 @@
 /*
  * ============================================================
- * ESP32 RFID Attendance System - V6.14
+ * ESP32 RFID Attendance System - V6.15
  * ============================================================
  * Changes from V6.12:
  *   - Whitelist: downloads to SD first, then parses; a pending queue
@@ -206,6 +206,195 @@
 #include <NTPClient.h>
 #include <LiquidCrystal_I2C.h>
 #include <Ticker.h>
+
+// Trusted roots for Cloudflare and Google (from the Mozilla CA list)
+static const char ROOT_CAS[] PROGMEM = R"PEM(
+-----BEGIN CERTIFICATE-----
+MIIFVzCCAz+gAwIBAgINAgPlk28xsBNJiGuiFzANBgkqhkiG9w0BAQwFADBHMQsw
+CQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEU
+MBIGA1UEAxMLR1RTIFJvb3QgUjEwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAw
+MDAwWjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZp
+Y2VzIExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjEwggIiMA0GCSqGSIb3DQEBAQUA
+A4ICDwAwggIKAoICAQC2EQKLHuOhd5s73L+UPreVp0A8of2C+X0yBoJx9vaMf/vo
+27xqLpeXo4xL+Sv2sfnOhB2x+cWX3u+58qPpvBKJXqeqUqv4IyfLpLGcY9vXmX7w
+Cl7raKb0xlpHDU0QM+NOsROjyBhsS+z8CZDfnWQpJSMHobTSPS5g4M/SCYe7zUjw
+TcLCeoiKu7rPWRnWr4+wB7CeMfGCwcDfLqZtbBkOtdh+JhpFAz2weaSUKK0Pfybl
+qAj+lug8aJRT7oM6iCsVlgmy4HqMLnXWnOunVmSPlk9orj2XwoSPwLxAwAtcvfaH
+szVsrBhQf4TgTM2S0yDpM7xSma8ytSmzJSq0SPly4cpk9+aCEI3oncKKiPo4Zor8
+Y/kB+Xj9e1x3+naH+uzfsQ55lVe0vSbv1gHR6xYKu44LtcXFilWr06zqkUspzBmk
+MiVOKvFlRNACzqrOSbTqn3yDsEB750Orp2yjj32JgfpMpf/VjsPOS+C12LOORc92
+wO1AK/1TD7Cn1TsNsYqiA94xrcx36m97PtbfkSIS5r762DL8EGMUUXLeXdYWk70p
+aDPvOmbsB4om3xPXV2V4J95eSRQAogB/mqghtqmxlbCluQ0WEdrHbEg8QOB+DVrN
+VjzRlwW5y0vtOUucxD/SVRNuJLDWcfr0wbrM7Rv1/oFB2ACYPTrIrnqYNxgFlQID
+AQABo0IwQDAOBgNVHQ8BAf8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4E
+FgQU5K8rJnEaK0gnhS9SZizv8IkTcT4wDQYJKoZIhvcNAQEMBQADggIBAJ+qQibb
+C5u+/x6Wki4+omVKapi6Ist9wTrYggoGxval3sBOh2Z5ofmmWJyq+bXmYOfg6LEe
+QkEzCzc9zolwFcq1JKjPa7XSQCGYzyI0zzvFIoTgxQ6KfF2I5DUkzps+GlQebtuy
+h6f88/qBVRRiClmpIgUxPoLW7ttXNLwzldMXG+gnoot7TiYaelpkttGsN/H9oPM4
+7HLwEXWdyzRSjeZ2axfG34arJ45JK3VmgRAhpuo+9K4l/3wV3s6MJT/KYnAK9y8J
+ZgfIPxz88NtFMN9iiMG1D53Dn0reWVlHxYciNuaCp+0KueIHoI17eko8cdLiA6Ef
+MgfdG+RCzgwARWGAtQsgWSl4vflVy2PFPEz0tv/bal8xa5meLMFrUKTX5hgUvYU/
+Z6tGn6D/Qqc6f1zLXbBwHSs09dR2CQzreExZBfMzQsNhFRAbd03OIozUhfJFfbdT
+6u9AWpQKXCBfTkBdYiJ23//OYb2MI3jSNwLgjt7RETeJ9r/tSQdirpLsQBqvFAnZ
+0E6yove+7u7Y/9waLd64NnHi/Hm3lCXRSHNboTXns5lndcEZOitHTtNCjv0xyBZm
+2tIMPNuzjsmhDYAPexZ3FL//2wmUspO8IFgV6dtxQ/PeEMMA3KgqlbbC1j+Qa3bb
+bP6MvPJwNQzcmRk13NfIRmPVNnGuV/u3gm3c
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICCTCCAY6gAwIBAgINAgPlwGjvYxqccpBQUjAKBggqhkjOPQQDAzBHMQswCQYD
+VQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEUMBIG
+A1UEAxMLR1RTIFJvb3QgUjQwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAwMDAw
+WjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2Vz
+IExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjQwdjAQBgcqhkjOPQIBBgUrgQQAIgNi
+AATzdHOnaItgrkO4NcWBMHtLSZ37wWHO5t5GvWvVYRg1rkDdc/eJkTBa6zzuhXyi
+QHY7qca4R9gq55KRanPpsXI5nymfopjTX15YhmUPoYRlBtHci8nHc8iMai/lxKvR
+HYqjQjBAMA4GA1UdDwEB/wQEAwIBhjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQW
+BBSATNbrdP9JNqPV2Py1PsVq8JQdjDAKBggqhkjOPQQDAwNpADBmAjEA6ED/g94D
+9J+uHXqnLrmvT/aDHQ4thQEd0dlq7A/Cr8deVl5c1RxYIigL9zC2L7F8AjEA8GE8
+p/SgguMh1YQdc4acLa/KNJvxn7kjNuK8YAOdgLOaVsjh4rsUecrNIdSUtUlD
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
+CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
+R3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBYMjAeFw0yMDA5MDQwMDAwMDBaFw00
+MDA5MTcxNjAwMDBaME8xCzAJBgNVBAYTAlVTMSkwJwYDVQQKEyBJbnRlcm5ldCBT
+ZWN1cml0eSBSZXNlYXJjaCBHcm91cDEVMBMGA1UEAxMMSVNSRyBSb290IFgyMHYw
+EAYHKoZIzj0CAQYFK4EEACIDYgAEzZvVn4CDCuwJSvMWSj5cz3es3mcFDR0HttwW
++1qLFNvicWDEukWVEYmO6gbf9yoWHKS5xcUy4APgHoIYOIvXRdgKam7mAHf7AlF9
+ItgKbppbd9/w+kHsOdx1ymgHDB/qo0IwQDAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0T
+AQH/BAUwAwEB/zAdBgNVHQ4EFgQUfEKWrt5LSDv6kviejM9ti6lyN5UwCgYIKoZI
+zj0EAwMDaAAwZQIwe3lORlCEwkSHRhtFcP9Ymd70/aTSVaYgLXTWNLxBo1BfASdW
+tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1
+/q4AaOeMSQ+2b1tbFfLn
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIF3TCCA8WgAwIBAgIIeyyb0xaAMpkwDQYJKoZIhvcNAQELBQAwfDELMAkGA1UE
+BhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMRgwFgYDVQQK
+DA9TU0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5jb20gUm9vdCBDZXJ0aWZp
+Y2F0aW9uIEF1dGhvcml0eSBSU0EwHhcNMTYwMjEyMTczOTM5WhcNNDEwMjEyMTcz
+OTM5WjB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hv
+dXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8GA1UEAwwoU1NMLmNv
+bSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTCCAiIwDQYJKoZIhvcN
+AQEBBQADggIPADCCAgoCggIBAPkP3aMrfcvQKv7sZ4Wm5y4bunfh4/WvpOz6Sl2R
+xFdHaxh3a3by/ZPkPQ/CFp4LZsNWlJ4Xg4XOVu/yFv0AYvUiCVToZRdOQbngT0aX
+qhvIuG5iXmmxX9sqAn78bMrzQdjt0Oj8P2FI7bADFB0QDksZ4LtO7IZl/zbzXmcC
+C52GVWH9ejjt/uIZALdvoVBidXQ8oPrIJZK0bnoix/geoeOy3ZExqysdBP+lSgQ3
+6YWkMyv94tZVNHwZpEpox7Ko07fKoZOI68GXvIz5HdkihCR0xwQ9aqkpk8zruFvh
+/l8lqjRYyMEjVJ0bmBHDOJx+PYZspQ9AhnwC9FwCTyjLrnGfDzrIM/4RJTXq/LrF
+YD3ZfBjVsqnTdXgDciLKOsMf7yzlLqn6niy2UUb9rwPW6mBo6oUWNmuF6R7As93E
+JNyAKoFBbZQ+yODJgUEAnl6/f8UImKIYLEJAs/lvOCdLToD0PYFH4Ih86hzOtXVc
+US4cK38acijnALXRdMbX5J+tB5O2UzU1/Dfkw/ZdFr4hc96SCvigY2q8lpJqPvi8
+ZVWb3vUNiSYE/CUapiVpy8JtynziWV+XrOvvLsi81xtZPCvM8hnIk2snYxnP/Okm
++Mpxm3+T/jRnhE6Z6/yzeAkzcLpmpnbtG3PrGqUNxCITIJRWCk4sbE6x/c+cCbqi
+M+2HAgMBAAGjYzBhMB0GA1UdDgQWBBTdBAkHovV6fVJTEpKV7jiAJQ2mWTAPBgNV
+HRMBAf8EBTADAQH/MB8GA1UdIwQYMBaAFN0ECQei9Xp9UlMSkpXuOIAlDaZZMA4G
+A1UdDwEB/wQEAwIBhjANBgkqhkiG9w0BAQsFAAOCAgEAIBgRlCn7Jp0cHh5wYfGV
+cpNxJK1ok1iOMq8bs3AD/CUrdIWQPXhq9LmLpZc7tRiRux6n+UBbkflVma8eEdBc
+Hadm47GUBwwyOabqG7B52B2ccETjit3E+ZUfijhDPwGFpUenPUayvOUiaPd7nNgs
+PgohyC0zrL/FgZkxdMF1ccW+sfAjRfSda/wZY52jvATGGAslu1OJD7OAUN5F7kR/
+q5R4ZJjT9ijdh9hwZXT7DrkT66cPYakylszeu+1jTBi7qUD3oFRuIIhxdRjqerQ0
+cuAjJ3dctpDqhiVAq+8zD8ufgr6iIPv2tS0a5sKFsXQP+8hlAqRSAUfdSSLBv9jr
+a6x+3uxjMxW3IwiPxg+NQVrdjsW5j+VFP3jbutIbQLH+cU0/4IGiul607BXgk90I
+H37hVZkLId6Tngr75qNJvTYw/ud3sqB1l7UtgYgXZSD32pAAn8lSzDLKNXz1PQ/Y
+K9f1JmzJBjSWFupwWRoyeXkLtoh/D1JIPb9s2KJELtFOt3JY04kTlf5Eq/jXixtu
+nLwsoFvVagCvXzfh1foQC5ichucmj87w7G6KVwuA406ywKBjYZC6VWg3dGq2ktuf
+oYYitmUnDuy2n0Jg5GfCtdpBC8TTi2EbvPofkSvXRAdeuims2cXp71NIWuuA8ShY
+Ic2wBlX7Jz9TkHCpBB5XJ7k=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICjTCCAhSgAwIBAgIIdebfy8FoW6gwCgYIKoZIzj0EAwIwfDELMAkGA1UEBhMC
+VVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMRgwFgYDVQQKDA9T
+U0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5jb20gUm9vdCBDZXJ0aWZpY2F0
+aW9uIEF1dGhvcml0eSBFQ0MwHhcNMTYwMjEyMTgxNDAzWhcNNDEwMjEyMTgxNDAz
+WjB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0
+b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8GA1UEAwwoU1NMLmNvbSBS
+b290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IEVDQzB2MBAGByqGSM49AgEGBSuB
+BAAiA2IABEVuqVDEpiM2nl8ojRfLliJkP9x6jh3MCLOicSS6jkm5BBtHllirLZXI
+7Z4INcgn64mMU1jrYor+8FsPazFSY0E7ic3s7LaNGdM0B9y7xgZ/wkWV7Mt/qCPg
+CemB+vNH06NjMGEwHQYDVR0OBBYEFILRhXMw5zUE044CkvvlpNHEIejNMA8GA1Ud
+EwEB/wQFMAMBAf8wHwYDVR0jBBgwFoAUgtGFczDnNQTTjgKS++Wk0cQh6M0wDgYD
+VR0PAQH/BAQDAgGGMAoGCCqGSM49BAMCA2cAMGQCMG/n61kRpGDPYbCWe+0F+S8T
+kdzt5fxQaxFGRrMcIQBiu77D5+jNB5n5DQtdcj7EqgIwH7y6C+IwJPt8bYBVCpk+
+gA0z5Wajs6O7pdWLjwkspl1+4vAHCGht0nxpbl/f5Wpl
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIFiTCCA3GgAwIBAgIQb77arXO9CEDii02+1PdbkTANBgkqhkiG9w0BAQsFADBO
+MQswCQYDVQQGEwJVUzEYMBYGA1UECgwPU1NMIENvcnBvcmF0aW9uMSUwIwYDVQQD
+DBxTU0wuY29tIFRMUyBSU0EgUm9vdCBDQSAyMDIyMB4XDTIyMDgyNTE2MzQyMloX
+DTQ2MDgxOTE2MzQyMVowTjELMAkGA1UEBhMCVVMxGDAWBgNVBAoMD1NTTCBDb3Jw
+b3JhdGlvbjElMCMGA1UEAwwcU1NMLmNvbSBUTFMgUlNBIFJvb3QgQ0EgMjAyMjCC
+AiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBANCkCXJPQIgSYT41I57u9nTP
+L3tYPc48DRAokC+X94xI2KDYJbFMsBFMF3NQ0CJKY7uB0ylu1bUJPiYYf7ISf5OY
+t6/wNr/y7hienDtSxUcZXXTzZGbVXcdotL8bHAajvI9AI7YexoS9UcQbOcGV0ins
+S657Lb85/bRi3pZ7QcacoOAGcvvwB5cJOYF0r/c0WRFXCsJbwST0MXMwgsadugL3
+PnxEX4MN8/HdIGkWCVDi1FW24IBydm5MR7d1VVm0U3TZlMZBrViKMWYPHqIbKUBO
+L9975hYsLfy/7PO0+r4Y9ptJ1O4Fbtk085zx7AGL0SDGD6C1vBdOSHtRwvzpXGk3
+R2azaPgVKPC506QVzFpPulJwoxJF3ca6TvvC0PeoUidtbnm1jPx7jMEWTO6Af77w
+dr5BUxIzrlo4QqvXDz5BjXYHMtWrifZOZ9mxQnUjbvPNQrL8VfVThxc7wDNY8VLS
++YCk8OjwO4s4zKTGkH8PnP2L0aPP2oOnaclQNtVcBdIKQXTbYxE3waWglksejBYS
+d66UNHsef8JmAOSqg+qKkK3ONkRN0VHpvB/zagX9wHQfJRlAUW7qglFA35u5CCoG
+AtUjHBPW6dvbxrB6y3snm/vg1UYk7RBLY0ulBY+6uB0rpvqR4pJSvezrZ5dtmi2f
+gTIFZzL7SAg/2SW4BCUvAgMBAAGjYzBhMA8GA1UdEwEB/wQFMAMBAf8wHwYDVR0j
+BBgwFoAU+y437uOEeicuzRk1sTN8/9REQrkwHQYDVR0OBBYEFPsuN+7jhHonLs0Z
+NbEzfP/UREK5MA4GA1UdDwEB/wQEAwIBhjANBgkqhkiG9w0BAQsFAAOCAgEAjYlt
+hEUY8U+zoO9opMAdrDC8Z2awms22qyIZZtM7QbUQnRC6cm4pJCAcAZli05bg4vsM
+QtfhWsSWTVTNj8pDU/0quOr4ZcoBwq1gaAafORpR2eCNJvkLTqVTJXojpBzOCBvf
+R4iyrT7gJ4eLSYwfqUdYe5byiB0YrrPRpgqU+tvT5TgKa3kSM/tKWTcWQA673vWJ
+DPFs0/dRa1419dvAJuoSc06pkZCmF8NsLzjUo3KUQyxi4U5cMj29TH0ZR6LDSeeW
+P4+a0zvkEdiLA9z2tmBVGKaBUfPhqBVq6+AL8BQx1rmMRTqoENjwuSfr98t67wVy
+lrXEj5ZzxOhWc5y8aVFjvO9nHEMaX3cZHxj4HCUp+UmZKbaSPaKDN7EgkaibMOlq
+bLQjk2UEqxHzDh1TJElTHaE/nUiSEeJ9DU/1172iWD54nR4fK/4huxoTtrEoZP2w
+AgDHbICivRZQIA9ygV/MlP+7mea6kMvq+cYMwq7FGc4zoWtcu358NFcXrfA/rs3q
+r5nsLFR+jM4uElZI7xc7P0peYNLcdDa8pUNjyw9bowJWCZ4kLOGGgYz+qxcs+sji
+Mho6/4UIyYOf8kpIEFR3N+2ivEC+5BB09+Rbu7nzifmPQdjH5FCQNYA+HLhNkNPU
+98OwoX6EyneSMSy4kLGCenROmxMmtNVQZlR4rmA=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICOjCCAcCgAwIBAgIQFAP1q/s3ixdAW+JDsqXRxDAKBggqhkjOPQQDAzBOMQsw
+CQYDVQQGEwJVUzEYMBYGA1UECgwPU1NMIENvcnBvcmF0aW9uMSUwIwYDVQQDDBxT
+U0wuY29tIFRMUyBFQ0MgUm9vdCBDQSAyMDIyMB4XDTIyMDgyNTE2MzM0OFoXDTQ2
+MDgxOTE2MzM0N1owTjELMAkGA1UEBhMCVVMxGDAWBgNVBAoMD1NTTCBDb3Jwb3Jh
+dGlvbjElMCMGA1UEAwwcU1NMLmNvbSBUTFMgRUNDIFJvb3QgQ0EgMjAyMjB2MBAG
+ByqGSM49AgEGBSuBBAAiA2IABEUpNXP6wrgjzhR9qLFNoFs27iosU8NgCTWyJGYm
+acCzldZdkkAZDsalE3D07xJRKF3nzL35PIXBz5SQySvOkkJYWWf9lCcQZIxPBLFN
+SeR7T5v15wj4A4j3p8OSSxlUgaNjMGEwDwYDVR0TAQH/BAUwAwEB/zAfBgNVHSME
+GDAWgBSJjy+j6CugFFR781a4Jl9nOAuc0DAdBgNVHQ4EFgQUiY8vo+groBRUe/NW
+uCZfZzgLnNAwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2gAMGUCMFXjIlbp
+15IkWE8elDIPDAI2wv2sdDJO4fscgIijzPvX6yv/N33w7deedWo1dlJF4AIxAMeN
+b0Igj762TVntd00pxCAgRWSGOlDGxK0tk/UYfXLtqc/ErFc2KAhl3zx5Zn6g6g==
+-----END CERTIFICATE-----
+)PEM";
 
 struct StudentRec;
 struct QueueRec;
@@ -985,7 +1174,9 @@ bool netLine(WiFiClientSecure& c, String& line, unsigned long timeout) {
 
 // Copy n body bytes (n < 0: until the server closes) into the file
 bool netCopy(WiFiClientSecure& c, File& f, long n) {
-  uint8_t buf[512]; unsigned long t = millis();
+  uint8_t buf[512];
+  unsigned long t = millis();
+  long total = 0;
   while (n != 0) {
     int avail = c.available();
     if (avail > 0) {
@@ -993,13 +1184,26 @@ bool netCopy(WiFiClientSecure& c, File& f, long n) {
       if (n > 0) want = min((long)want, n);
       int got = c.read(buf, want);
       if (got > 0) {
-        if (f.write(buf, got) != (size_t)got) return false;
+        size_t w = f.write(buf, got);
+        if (w != (size_t)got) {
+          Serial.printf("[SD] f.write failed: wrote %u/%d at offset %ld\n", (unsigned)w, got, total);
+          return false;
+        }
+        total += got;
         if (n > 0) n -= got;
         t = millis();
       }
-    } else if (!c.connected()) return n < 0;
-    else if (millis() - t > 20000UL) return false;
-    else delay(2);
+    } else if (!c.connected()) {
+      if (n > 0) {
+        Serial.printf("[NET] closed early: got %ld, remaining %ld\n", total, n);
+      }
+      return n < 0;
+    } else if (millis() - t > 20000UL) {
+      Serial.printf("[NET] timeout: got %ld, remaining %ld\n", total, n);
+      return false;
+    } else {
+      delay(2);
+    }
     yield();
   }
   return true;
@@ -1007,42 +1211,88 @@ bool netCopy(WiFiClientSecure& c, File& f, long n) {
 
 // GET with redirects and chunked decoding, saved to SD.
 // Returns HTTP code; -1 connect, -2 timeout, -3 incomplete/SD error
-int httpsGetToFile(String url, const char* path) {
+void logTlsError(WiFiClientSecure& c, const String& host) {
+  char err[128] = {0};
+  int n = c.lastError(err, sizeof(err));
+  Serial.printf("[TLS] connect to '%s' failed: %d %s | free heap %u, largest block %u\n",
+                host.c_str(), n, err, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+}
+
+int httpsGetToFile(String url, const char* path, const String& key) {
+  String keyHost;   // only send the key to the host we were configured with
   for (int hop = 0; hop < 5; hop++) {
     bool https; String host, p; int port;
     if (!splitUrl(url, https, host, port, p)) return -1;
-    WiFiClientSecure c; c.setInsecure();
-    if (!c.connect(host.c_str(), port)) return -1;
-    c.print("GET " + p + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
+
+    WiFiClientSecure c;
+    c.setCACert(ROOT_CAS);
+    if (!c.connect(host.c_str(), port)) {
+      logTlsError(c, host);
+      return -1;
+    }
+
+    if (hop == 0) keyHost = host;
+    c.print("GET " + p + " HTTP/1.1\r\nHost: " + host + "\r\n");
+    if (key.length() && host == keyHost) c.print("X-Device-Key: " + key + "\r\n");
+    c.print("Connection: close\r\n\r\n");
 
     String line;
     if (!netLine(c, line, 60000UL)) return -2;
     int code = line.substring(9, 12).toInt();
+
     String location; bool chunked = false; long length = -1;
     while (netLine(c, line, 20000UL) && line.length()) {
       String low = line; low.toLowerCase();
-      if (low.startsWith("location:")) { location = line.substring(9); location.trim(); }
-      else if (low.startsWith("content-length:")) length = low.substring(15).toInt();
-      else if (low.startsWith("transfer-encoding:") && low.indexOf("chunked") > 0) chunked = true;
+      if (low.startsWith("location:")) {
+        location = line.substring(9);
+        location.trim();
+      } else if (low.startsWith("content-length:")) {
+        length = low.substring(15).toInt();
+      } else if (low.startsWith("transfer-encoding:") && low.indexOf("chunked") > 0) {
+        chunked = true;
+      }
     }
+
     if (code >= 300 && code < 400 && location.length()) {
       if (location.startsWith("/")) location = "https://" + host + location;
-      url = location; continue;
+      url = location;
+      continue;
     }
     if (code != 200) return code;
 
-    SD.remove(path);
-    File f = SD.open(path, FILE_WRITE);
-    if (!f) return -3;
-    bool ok = false;
-    if (!chunked) ok = netCopy(c, f, length);
-    else while (netLine(c, line, 20000UL)) {
-      long n = strtol(line.c_str(), nullptr, 16);
-      if (n == 0) { ok = true; break; }
-      if (!netCopy(c, f, n) || !netLine(c, line, 20000UL)) break;
+    if (SD.exists(path) && !SD.remove(path)) {
+      Serial.printf("[SD] remove failed for %s\n", path);
     }
+    File f = SD.open(path, FILE_WRITE);
+    if (!f) {
+      Serial.printf("[SD] open FILE_WRITE failed for %s (free heap %u)\n", path, ESP.getFreeHeap());
+      return -3;
+    }
+
+    bool ok = false;
+    if (!chunked) {
+      ok = netCopy(c, f, length);
+    } else {
+      ok = true;
+      while (netLine(c, line, 20000UL)) {
+        int semi = line.indexOf(';');
+        if (semi >= 0) line = line.substring(0, semi);
+        long n = strtol(line.c_str(), nullptr, 16);
+        if (n == 0) break;
+        if (!netCopy(c, f, n)) { ok = false; break; }
+        String crlf;
+        netLine(c, crlf, 5000UL); // consume trailing CRLF after chunk if present
+      }
+    }
+
+    f.flush();
     f.close();
-    return ok ? 200 : -3;
+    if (!ok) {
+      Serial.printf("[SD/NET] body copy incomplete for %s (chunked=%d, len=%ld)\n", path, chunked, length);
+      SD.remove(path);
+      return -3;
+    }
+    return 200;
   }
   return -1;
 }
@@ -1058,49 +1308,80 @@ String urlEncode(const String& in) {
 }
 
 bool fetchWhitelistFromServer() {
-  if(WiFi.status()!=WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) return false;
 
   // FIX #5: verify internet live rather than trusting stale flag
-  if(!checkAndSetInternet()){
+  if (!checkAndSetInternet()) {
     Serial.println("fetchWhitelistFromServer: no internet (live check)");
-    displayMessage("No Internet","Can't fetch now",false);
+    displayMessage("No Internet", "Can't fetch now", false);
     delay(1000);
     return false;
   }
 
   // Send pending records first, then fetch either way
-  if(queueCount>0 && !uploadPaused) uploadQueueToServer();
+  if (queueCount > 0 && !uploadPaused) uploadQueueToServer();
 
   Serial.println("\n=== FETCH WHITELIST (streaming) ===");
-  displayMessage("Updating","Connecting...",false);
+  displayMessage("Updating", "Connecting...", false);
 
-  String url = scriptUrl+"?action=getStudentWhitelist&apiKey="+urlEncode(deviceApiKey);
-  int code = httpsGetToFile(url, FILE_WL_TMP);
-  if(code != 200){
+  // Apps Script can't read headers, so only it gets the key in the URL
+  bool gas = scriptUrl.indexOf("script.google.com") >= 0;
+  String url = scriptUrl + "?action=getStudentWhitelist";
+  if (gas) url += "&apiKey=" + urlEncode(deviceApiKey);
+  int code = httpsGetToFile(url, FILE_WL_TMP, gas ? String("") : deviceApiKey);
+  if (code != 200) {
     Serial.printf("fetchWhitelist: download failed, code %d\n", code);
-    displayMessage("Fetch Error","Code: "+String(code),false);
-    SD.remove(FILE_WL_TMP); delay(1500); return false;
+    displayMessage("Fetch Error", "Code: " + String(code), false);
+    SD.remove(FILE_WL_TMP);
+    delay(1500);
+    return false;
+  }
+
+  // ── Open downloaded temp file before touching FILE_WHITELIST ──────────────
+  File body = SD.open(FILE_WL_TMP, FILE_READ);
+  if (!body) {
+    Serial.println("fetchWhitelist: SD.open(FILE_WL_TMP, READ) failed");
+    displayMessage("Fetch Error", "Temp read fail", false);
+    SD.remove(FILE_WL_TMP);
+    return false;
   }
 
   // ── Prepare backup and new file ──────────────────────────────────────────
   bool hadExisting = SD.exists(FILE_WHITELIST);
-  if(hadExisting){
-    if(SD.exists(FILE_WL_BAK)) SD.remove(FILE_WL_BAK);
-    SD.rename(FILE_WHITELIST, FILE_WL_BAK);
-    buildBackupTable();
+  bool movedToBak = false;
+  if (hadExisting) {
+    if (SD.exists(FILE_WL_BAK) && !SD.remove(FILE_WL_BAK)) {
+      Serial.println("[SD] WARN: could not remove old " FILE_WL_BAK);
+    }
+    movedToBak = SD.rename(FILE_WHITELIST, FILE_WL_BAK);
+    if (!movedToBak) {
+      Serial.println("[SD] WARN: rename " FILE_WHITELIST " -> " FILE_WL_BAK " failed");
+    } else {
+      buildBackupTable();
+    }
   }
-  if(SD.exists(FILE_WHITELIST)) SD.remove(FILE_WHITELIST);
+
+  if (SD.exists(FILE_WHITELIST) && !SD.remove(FILE_WHITELIST)) {
+    Serial.println("[SD] WARN: remove " FILE_WHITELIST " failed");
+  }
+
   File wlFile = SD.open(FILE_WHITELIST, FILE_WRITE);
-  if(!wlFile){
-    Serial.println("fetchWhitelist: SD.open(FILE_WHITELIST, WRITE) failed");
-    if(bakTable){ free(bakTable); bakTable=nullptr; bakTableLen=0; }
-    if(hadExisting) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
+  if (!wlFile) {
+    delay(50);
+    wlFile = SD.open(FILE_WHITELIST, FILE_WRITE);
+  }
+  if (!wlFile) {
+    Serial.printf("fetchWhitelist: SD.open(FILE_WHITELIST, WRITE) failed (heap=%u)\n", ESP.getFreeHeap());
+    if (bakTable) { free(bakTable); bakTable = nullptr; bakTableLen = 0; }
+    if (movedToBak && !SD.exists(FILE_WHITELIST)) {
+      SD.rename(FILE_WL_BAK, FILE_WHITELIST);
+    }
+    body.close();
+    displayMessage("SD Error", "Write failed", false);
     return false;
   }
 
   // ── Stream-parse the JSON body ───────────────────────────────────────────
-  File body = SD.open(FILE_WL_TMP, FILE_READ);
-  // Fast-forward to the opening '[' of the students array
   const char* needle = "\"students\"";
   int needleLen = strlen(needle);
   int needlePos = 0;
@@ -1109,139 +1390,161 @@ bool fetchWhitelistFromServer() {
 
   auto readByte = [&](char& out) -> bool {
     int b = body.read();
-    if(b < 0) return false;
-    out = (char)b; return true;
+    if (b < 0) return false;
+    out = (char)b;
+    return true;
   };
 
   // Fast-forward to "students"
-  while(millis()-streamStart < 45000UL){
+  while (millis() - streamStart < 45000UL) {
     char c;
-    if(!readByte(c)) break;
-    if(c == needle[needlePos]){ needlePos++; if(needlePos==needleLen){ foundArray=true; break; } }
-    else needlePos=(c==needle[0])?1:0;
+    if (!readByte(c)) break;
+    if (c == needle[needlePos]) {
+      needlePos++;
+      if (needlePos == needleLen) { foundArray = true; break; }
+    } else {
+      needlePos = (c == needle[0]) ? 1 : 0;
+    }
     yield();
   }
-  if(foundArray){
+  if (foundArray) {
     // skip ':' whitespace and '['
-    unsigned long t0=millis();
-    while(millis()-t0<5000){
-      char c; if(!readByte(c)) { foundArray=false; break; }
-      if(c=='['){ break; }
-      if(c!=':'&&c!=' '&&c!='\r'&&c!='\n'&&c!='\t'){ foundArray=false; break; }
+    unsigned long t0 = millis();
+    while (millis() - t0 < 5000) {
+      char c;
+      if (!readByte(c)) { foundArray = false; break; }
+      if (c == '[') break;
+      if (c != ':' && c != ' ' && c != '\r' && c != '\n' && c != '\t') {
+        foundArray = false;
+        break;
+      }
       yield();
     }
   }
-  if(!foundArray){
+  if (!foundArray) {
     Serial.println("fetchWhitelist: '\"students\"' key not found before timeout — stream may be malformed/mis-dechunked");
-    wlFile.close(); SD.remove(FILE_WHITELIST);
-    if(bakTable){ free(bakTable); bakTable=nullptr; bakTableLen=0; }
-    if(hadExisting) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
+    wlFile.close();
+    SD.remove(FILE_WHITELIST);
+    if (bakTable) { free(bakTable); bakTable = nullptr; bakTableLen = 0; }
+    if (movedToBak && !SD.exists(FILE_WHITELIST)) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
     body.close();
-    displayMessage("Server Error","Bad response",false); return false;
+    SD.remove(FILE_WL_TMP);
+    displayMessage("Server Error", "Bad response", false);
+    return false;
   }
 
   // ── Read objects one at a time ───────────────────────────────────────────
   const int OBJ_BUF = 640;
   uint8_t* objBuf = (uint8_t*)malloc(OBJ_BUF);
-  if(!objBuf){
-    wlFile.close(); SD.remove(FILE_WHITELIST);
-    if(bakTable){ free(bakTable); bakTable=nullptr; bakTableLen=0; }
-    if(hadExisting) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
+  if (!objBuf) {
+    wlFile.close();
+    SD.remove(FILE_WHITELIST);
+    if (bakTable) { free(bakTable); bakTable = nullptr; bakTableLen = 0; }
+    if (movedToBak && !SD.exists(FILE_WHITELIST)) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
     body.close();
-    displayMessage("Error","Out of memory",false); return false;
+    SD.remove(FILE_WL_TMP);
+    displayMessage("Error", "Out of memory", false);
+    return false;
   }
 
   StaticJsonDocument<640> stuDoc;
-  int  parsed   = 0;
+  int parsed = 0;
   bool inObject = false;
   bool complete = false;   // saw the closing ]
-  bool inStr    = false;   // ADD
-  bool escNext  = false;   // ADD
-  int  depth    = 0;
-  int  objPos   = 0;
+  bool inStr = false;
+  bool escNext = false;
+  int depth = 0;
+  int objPos = 0;
   unsigned long tStream = millis();
 
-  displayMessage("Updating","Downloading...",false);
+  displayMessage("Updating", "Downloading...", false);
 
-  while(millis()-tStream < 90000UL){
+  while (millis() - tStream < 90000UL) {
     char c;
-    if(!readByte(c)) break;
+    if (!readByte(c)) break;
 
-    if(!inObject){
-      if(c=='{'){ inObject=true; depth=1; objPos=0; inStr=false; escNext=false; objBuf[objPos++]=(uint8_t)c; }
-      else if(c==']'){ complete=true; break; }
+    if (!inObject) {
+      if (c == '{') {
+        inObject = true; depth = 1; objPos = 0; inStr = false; escNext = false;
+        objBuf[objPos++] = (uint8_t)c;
+      } else if (c == ']') {
+        complete = true;
+        break;
+      }
       continue;
     }
 
-    if(objPos < OBJ_BUF-1){ objBuf[objPos++]=(uint8_t)c; }
+    if (objPos < OBJ_BUF - 1) objBuf[objPos++] = (uint8_t)c;
 
     // track string context so braces inside values don't skew depth
-    if(escNext){ escNext=false; }
-    else if(inStr){
-      if(c=='\\') escNext=true;
-      else if(c=='"') inStr=false;
+    if (escNext) {
+      escNext = false;
+    } else if (inStr) {
+      if (c == '\\') escNext = true;
+      else if (c == '"') inStr = false;
     } else {
-      if(c=='"') inStr=true;
-      else if(c=='{') depth++;
-      else if(c=='}'){
+      if (c == '"') inStr = true;
+      else if (c == '{') depth++;
+      else if (c == '}') {
         depth--;
-        if(depth==0){
-          inObject=false; inStr=false; escNext=false;
+        if (depth == 0) {
+          inObject = false; inStr = false; escNext = false;
           DeserializationError derr = deserializeJson(stuDoc, objBuf, objPos);
-          if(derr == DeserializationError::Ok){
-            StudentRec rec; memset(&rec,0,sizeof(rec));
+          if (derr == DeserializationError::Ok) {
+            StudentRec rec; memset(&rec, 0, sizeof(rec));
             String uid = stuDoc["cardUID"].as<String>(); uid.toUpperCase(); uid.trim();
             safeStrCpy(rec.cardUID,   uid.c_str(),              10);
             safeStrCpy(rec.studentId, stuDoc["studentId"] | "", 32);
             safeStrCpy(rec.name,      stuDoc["name"]      | "", 64);
             safeStrCpy(rec.cls,       stuDoc["class"]     | "", 32);
-            if(hadExisting){
-              uint8_t oldSt=0; uint32_t oldTs=0;
-              if(lookupBackupStatus(uid, oldSt, oldTs)){
+            if (movedToBak) {
+              uint8_t oldSt = 0; uint32_t oldTs = 0;
+              if (lookupBackupStatus(uid, oldSt, oldTs)) {
                 rec.lastStatus = oldSt;
                 rec.lastTs     = oldTs;
               }
             }
             wlFile.write((uint8_t*)&rec, RECORD_SIZE);
             parsed++;
-            if(parsed%100==0){
-              displayMessage("Updating","Received "+String(parsed),false);
+            if (parsed % 100 == 0) {
+              displayMessage("Updating", "Received " + String(parsed), false);
               yield();
             }
           } else {
             Serial.printf("WARN: JSON parse fail record ~%d: %s len=%d content: %.*s\n",
-              parsed, derr.c_str(), objPos, min(objPos, 80), (char*)objBuf);
+                          parsed, derr.c_str(), objPos, min(objPos, 80), (char*)objBuf);
           }
-          objPos=0;
+          objPos = 0;
         }
       }
     }
     yield();
   }
 
-  Serial.printf("Stream done: parsed=%d elapsed=%lums heap=%u\n", parsed, millis()-tStream, ESP.getFreeHeap());
+  Serial.printf("Stream done: parsed=%d elapsed=%lums heap=%u\n", parsed, millis() - tStream, ESP.getFreeHeap());
   free(objBuf);
-  if(bakTable){ free(bakTable); bakTable=nullptr; bakTableLen=0; }
+  if (bakTable) { free(bakTable); bakTable = nullptr; bakTableLen = 0; }
+  wlFile.flush();
   wlFile.close();
   body.close();
 
   SD.remove(FILE_WL_TMP);
-  if(parsed==0 || !complete){
+  if (parsed == 0 || !complete) {
     SD.remove(FILE_WHITELIST);
-    if(hadExisting) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
-    displayMessage("Fetch Error",parsed?"List incomplete":"0 students",false);
+    if (movedToBak && !SD.exists(FILE_WHITELIST)) SD.rename(FILE_WL_BAK, FILE_WHITELIST);
+    displayMessage("Fetch Error", parsed ? "List incomplete" : "0 students", false);
     Serial.println("fetchWhitelist: 0 parsed — original list restored");
     // FIX #4: keep studentCount as-is from SD; don't zero it
     return false;
   }
-  if(hadExisting) SD.remove(FILE_WL_BAK);
+  if (movedToBak) SD.remove(FILE_WL_BAK);
 
   // FIX #4: only update studentCount after confirmed successful parse
-  displayMessage("Sorting",String(parsed)+" records...",false);
+  displayMessage("Sorting", String(parsed) + " records...", false);
   sortWhitelistFile(parsed);
   studentCount = parsed;   // authoritative update after sort
-  Serial.println("=== WHITELIST READY: "+String(parsed)+" ===");
-  displayMessage("Done!",String(parsed)+" students",false);
+  Serial.println("=== WHITELIST READY: " + String(parsed) + " ===");
+  displayMessage("Done!", String(parsed) + " students", false);
   sndWhitelistRefreshed(); ledUploadOK(); delay(800);
   return true;
 }
@@ -1330,15 +1633,36 @@ void pollScanDuringNetwork() {
 static bool splitUrl(const String& url, bool& https, String& host, int& port, String& path) {
   int p = url.indexOf("://");
   if (p < 0) return false;
-  https = url.startsWith("https");
+  https = url.startsWith("https://");
   String rest = url.substring(p + 3);
+  rest.trim();
+
   int slash = rest.indexOf('/');
-  String hostport = (slash < 0) ? rest : rest.substring(0, slash);
-  path = (slash < 0) ? "/" : rest.substring(slash);
+  int query = rest.indexOf('?');
+  int splitIdx = -1;
+  if (slash >= 0 && query >= 0) splitIdx = min(slash, query);
+  else if (slash >= 0) splitIdx = slash;
+  else if (query >= 0) splitIdx = query;
+
+  String hostport = (splitIdx < 0) ? rest : rest.substring(0, splitIdx);
+  if (slash >= 0 && (query < 0 || slash < query)) {
+    path = rest.substring(slash);
+  } else if (query >= 0) {
+    path = "/" + rest.substring(query);
+  } else {
+    path = "/";
+  }
+
   int colon = hostport.indexOf(':');
-  if (colon >= 0) { host = hostport.substring(0, colon); port = hostport.substring(colon+1).toInt(); }
-  else { host = hostport; port = https ? 443 : 80; }
-  return true;
+  if (colon >= 0) {
+    host = hostport.substring(0, colon);
+    port = hostport.substring(colon + 1).toInt();
+  } else {
+    host = hostport;
+    port = https ? 443 : 80;
+  }
+  host.trim();
+  return host.length() > 0;
 }
 
 static int httpsPostWithRedirect(const String& url, const String& body,
@@ -1354,8 +1678,8 @@ static int httpsPostWithRedirect(const String& url, const String& body,
     if (!splitUrl(currentUrl, https, host, port, path)) return -1;
 
     WiFiClientSecure client;
-    client.setInsecure();
-    if (!client.connect(host.c_str(), port)) { Serial.println("[HTTP] connect failed"); return -1; }
+    client.setCACert(ROOT_CAS);
+    if (!client.connect(host.c_str(), port)) { logTlsError(client, host); return -1; }
 
     client.print(String(useGet ? "GET " : "POST ") + path + " HTTP/1.1\r\n");
     client.print("Host: " + host + "\r\n");
@@ -1660,7 +1984,7 @@ void displaySplash() {
   display.setCursor(oledCenterX("RFID Attendance"),4); display.println("RFID Attendance");
   display.setCursor(oledCenterX("System"),16);          display.println("System");
   display.drawLine(0,26,SCREEN_WIDTH,26,SSD1306_WHITE);
-  display.setCursor(oledCenterX("V6.14"),32);             display.println("V6.14");
+  display.setCursor(oledCenterX("V6.15"),32);             display.println("V6.15");
   display.setCursor(oledCenterX("Initializing..."),46); display.println("Initializing...");
   display.display();
   lcdPrint("RFID Attendance","Initializing...");
@@ -1843,23 +2167,52 @@ window.onload=scan;
 )rawliteral";
 
 // /api.cfg: line 1 = URL, line 2 = key
+static String normalizeApiUrl(String u) {
+  u.trim();
+  while (u.endsWith("/")) u.remove(u.length() - 1);
+  return u;
+}
+
 void loadApiConfig() {
   File f = SD.open(FILE_API_CFG, FILE_READ);
-  if(!f) return;
-  String u = f.readStringUntil('\n'), k = f.readStringUntil('\n');
-  f.close(); u.trim(); k.trim();
-  if(u.length()) scriptUrl = u;
-  if(k.length()) deviceApiKey = k;
+  if (!f) return;
+  String u = f.readStringUntil('\n');
+  String k = f.readStringUntil('\n');
+  f.close();
+  u = normalizeApiUrl(u);
+  k.trim();
+  if (u.length()) scriptUrl = u;
+  if (k.length()) deviceApiKey = k;
 }
 
 bool saveApiConfig(const String& u, const String& k) {
-  if(u.length()) scriptUrl = u;
-  if(k.length()) deviceApiKey = k;
+  String nextUrl = scriptUrl;
+  String nextKey = deviceApiKey;
+  if (u.length()) nextUrl = normalizeApiUrl(u);
+  if (k.length()) {
+    nextKey = k;
+    nextKey.trim();
+  }
+
   SD.remove(FILE_API_CFG);
   File f = SD.open(FILE_API_CFG, FILE_WRITE);
-  if(!f) return false;
-  f.println(scriptUrl); f.println(deviceApiKey);
+  if (!f) {
+    Serial.println("ERROR: cannot open " FILE_API_CFG " for writing");
+    return false;
+  }
+  size_t w1 = f.println(nextUrl);
+  size_t w2 = f.println(nextKey);
+  f.flush();
   f.close();
+
+  if (w1 == 0 || w2 == 0 || !SD.exists(FILE_API_CFG)) {
+    Serial.println("ERROR: failed writing " FILE_API_CFG);
+    return false;
+  }
+
+  scriptUrl = nextUrl;
+  deviceApiKey = nextKey;
+  Serial.println("API config saved to SD: " + scriptUrl);
   return true;
 }
 
@@ -1878,50 +2231,73 @@ void handlePortalScan() {
   String r; serializeJson(doc,r); server.send(200,"application/json",r);
 }
 void handlePortalConnect() {
-  String ns=server.arg("ssid"), np=server.arg("password");
-  String nu=server.arg("url"), nk=server.arg("key");
-  nu.trim(); nk.trim();
+  String ns = server.arg("ssid");
+  String np = server.arg("password");
+  String nu = normalizeApiUrl(server.arg("url"));
+  String nk = server.arg("key");
+  ns.trim();
+  nk.trim();
+
   StaticJsonDocument<192> doc;
-  if(nu.length() && !nu.startsWith("https://")){
-    doc["success"]=false; doc["message"]="API URL must start with https://";
-    String r; serializeJson(doc,r); server.send(200,"application/json",r); return;
+  if (nu.length() && (!nu.startsWith("https://") || nu.indexOf('?') >= 0 || nu.indexOf(' ') >= 0)) {
+    doc["success"] = false;
+    doc["message"] = "API URL must be https:// base URL (no ? or spaces)";
+    String r; serializeJson(doc, r); server.send(200, "application/json", r);
+    return;
   }
-  if((nu.length() || nk.length()) && !saveApiConfig(nu,nk)){
-    doc["success"]=false; doc["message"]="Could not save API settings";
-  }
-  else if(ns.length()==0 && ssid.length()==0){ doc["success"]=false; doc["message"]="SSID empty"; }
-  else if(ns.length()==0){
-    doc["success"]=true;
-    String r; serializeJson(doc,r); server.send(200,"application/json",r);
-    for(int i=0;i<10;i++){ server.handleClient(); delay(100); }
-    ESP.restart();
-  }
-  else {
-    ssid     = ns;
-    password = np;
-    saveWiFiConfig(ns.c_str(), np.c_str());
-    WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
-    WiFi.begin(ns.c_str(), np.c_str());
-    int tries=0;
-    while(WiFi.status()!=WL_CONNECTED && tries<30){ delay(500); tries++; }
-    if(WiFi.status()==WL_CONNECTED){
-      doc["success"]=true; doc["message"]="Connected! Restarting...";
-      String r; serializeJson(doc,r);
-      server.send(200,"application/json",r);
-      for(int i=0;i<10;i++){ server.handleClient(); delay(100); }
-      displayMessage("WiFi Saved!","Restarting...",false);
-      sndWiFiConnected(); ledWiFiConnected();
-      delay(800); ESP.restart(); return;
-    } else {
-      doc["success"]=false;
-      doc["message"]="Saved but couldn't connect. Check password & restart.";
-      WiFi.mode(WIFI_AP);
-      WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
-      sndError(); ledUploadFail();
+
+  if (nu.length() || nk.length()) {
+    if (!saveApiConfig(nu, nk)) {
+      doc["success"] = false;
+      doc["message"] = "Could not save API settings (SD write error)";
+      String r; serializeJson(doc, r); server.send(200, "application/json", r);
+      return;
     }
   }
-  String r; serializeJson(doc,r); server.send(200,"application/json",r);
+
+  if (ns.length() == 0 && ssid.length() == 0) {
+    doc["success"] = false;
+    doc["message"] = "SSID empty";
+    String r; serializeJson(doc, r); server.send(200, "application/json", r);
+    return;
+  }
+
+  if (ns.length() == 0) {
+    doc["success"] = true;
+    doc["message"] = "API saved! Restarting...";
+    String r; serializeJson(doc, r); server.send(200, "application/json", r);
+    for (int i = 0; i < 10; i++) { server.handleClient(); delay(100); }
+    ESP.restart();
+    return;
+  }
+
+  ssid = ns;
+  password = np;
+  saveWiFiConfig(ns.c_str(), np.c_str());
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
+  WiFi.begin(ns.c_str(), np.c_str());
+  int tries = 0;
+  while (WiFi.status() != WL_CONNECTED && tries < 30) { delay(500); tries++; }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    doc["success"] = true;
+    doc["message"] = "Connected! Restarting...";
+    String r; serializeJson(doc, r); server.send(200, "application/json", r);
+    for (int i = 0; i < 10; i++) { server.handleClient(); delay(100); }
+    displayMessage("WiFi Saved!", "Restarting...", false);
+    sndWiFiConnected(); ledWiFiConnected();
+    delay(800);
+    ESP.restart();
+    return;
+  }
+
+  doc["success"] = false;
+  doc["message"] = "API/WiFi saved, but couldn't connect. Check password & restart.";
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(CAPTIVE_PORTAL_SSID, apPassword.c_str());
+  sndError(); ledUploadFail();
+  String r; serializeJson(doc, r); server.send(200, "application/json", r);
 }
 
 void startCaptivePortal() {
@@ -2077,7 +2453,7 @@ void handleButtonEvent(BtnEvent ev) {
 void setup() {
   Serial.begin(115200);
   Serial.println("\n==============================================");
-  Serial.println("  RFID Attendance System V6.14");
+  Serial.println("  RFID Attendance System V6.15");
   Serial.println("==============================================\n");
 
   pinMode(SS_PIN,        OUTPUT); digitalWrite(SS_PIN,        HIGH);
@@ -2120,7 +2496,7 @@ void setup() {
   bool sdOk = false;
   for(int attempt = 0; attempt < 5; attempt++){
     Serial.printf("SD init attempt %d...\n", attempt+1);
-    if(SD.begin(SD_CS_PIN, hspi, 4000000)){ sdOk = true; break; }
+    if(SD.begin(SD_CS_PIN, hspi, 1000000)){ sdOk = true; break; }
     SD.end();
     delay(500);
   }

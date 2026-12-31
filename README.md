@@ -6,7 +6,7 @@
 
 ### Tap. Log. Even offline.
 
-![Version](https://img.shields.io/badge/version-6.14-0ea5e9?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-6.15-0ea5e9?style=for-the-badge)
 ![ESP32](https://img.shields.io/badge/ESP32-e7352c?style=for-the-badge&logo=espressif&logoColor=white)
 ![Arduino](https://img.shields.io/badge/Arduino-C%2B%2B-00979D?style=for-the-badge&logo=arduino&logoColor=white)
 ![Offline](https://img.shields.io/badge/offline-ready-22c55e?style=for-the-badge)
@@ -15,10 +15,10 @@
 </div>
 
 > [!CAUTION]
-> Never commit your real Apps Script URL or device API key. Keep the placeholders, or enter the values in the setup page.
+> Never commit your real API URL or device API key. Keep the placeholders, or enter the values in the setup page.
 
-> [!WARNING]
-> HTTPS certificates are **not verified** (`setInsecure()`), and the setup hotspot has a **default password**. Change it and use a trusted network.
+> [!NOTE]
+> API requests verify the server's HTTPS certificate. The setup hotspot uses a random password for each device.
 
 ## ✨ Features
 
@@ -48,13 +48,15 @@
 1. Install the ESP32 board package in Arduino IDE.
 2. Install **LiquidCrystal_I2C, Adafruit SSD1306, Adafruit GFX, MFRC522, RTClib, ArduinoJson, NTPClient**.
 3. Insert a FAT32 SD card.
-4. Open `rfid_attendance_v6_14.ino` and upload. Serial monitor: **115200**.
+4. Open `rfid_attendance_v6_15.ino` and upload. Serial monitor: **115200**.
 
 ## 📶 First-Time Setup
 
 1. Join **RFID Attendance Setup** (the password is shown on the device screen).
 2. Open `192.168.4.1`.
-3. Enter Wi-Fi, API URL and API key, then save.
+3. Enter Wi-Fi, API URL and API key, then save. A blank URL or key keeps the saved one.
+
+Works with the Cloudflare Worker API or an Apps Script `/exec` URL.
 
 ## 🔘 Button
 
@@ -70,13 +72,14 @@
 ## ⚠️ Limits
 
 > [!IMPORTANT]
-> - The queue holds **200 records**. When full, the **oldest is deleted**.
-> - Unsent records are kept until uploaded (up to 5,000); scans are refused when full.
+> - The offline queue holds **5,000 records**. When full, **new scans are refused**.
+> - Records upload in batches of 25.
 
 ## 🧩 The Ecosystem
 
 [![Portal](https://img.shields.io/badge/repo-Web_Portal-000000?style=for-the-badge&logo=nextdotjs)](https://github.com/OnlyLej/rfid-attendance-portal)
+[![API](https://img.shields.io/badge/repo-API-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/ridap-api)
 [![PCB](https://img.shields.io/badge/repo-PCB-16a34a?style=for-the-badge&logo=kicad&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-pcb)
 [![ESP32](https://img.shields.io/badge/you_are_here-ESP32-e7352c?style=for-the-badge&logo=espressif&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-esp)
-[![Bot](https://img.shields.io/badge/repo-Messenger_Bot-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-cf-workers)
-[![Script](https://img.shields.io/badge/repo-Apps_Script-4285F4?style=for-the-badge&logo=googleappsscript&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-gs)
+[![Bot](https://img.shields.io/badge/archived-Messenger_Bot-f38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-cf-workers)
+[![Script](https://img.shields.io/badge/archived-Apps_Script-4285F4?style=for-the-badge&logo=googleappsscript&logoColor=white)](https://github.com/OnlyLej/rfid-attendance-gs)
